@@ -69,11 +69,13 @@ export function startListening(onPartial: (t: string) => void): { done: Promise<
   const r = new SRImpl()
   r.lang = 'nl-NL'
   r.interimResults = true
-  r.maxAlternatives = 1
+  r.maxAlternatives = 5
   let got = ''
   const done = new Promise<string>((resolve, reject) => {
     r.onresult = (e) => {
-      got = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string }>>).map((x) => x[0].transcript).join(' ')
+      // keep every alternative so scoring can pick the best guess
+      got = Array.from(e.results as ArrayLike<ArrayLike<{ transcript: string }>>)
+        .map((x) => Array.from(x).map((a) => a.transcript).join(' | ')).join(' ')
       onPartial(got)
     }
     r.onerror = (e) => reject(new Error(e.error ?? 'speech error'))
@@ -83,24 +85,4 @@ export function startListening(onPartial: (t: string) => void): { done: Promise<
   return { done, stop: () => r.stop() }
 }
 
-// ---------- scoring ----------
-
-const norm = (s: string) =>
-  s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').split(/\s+/).filter(Boolean)
-
-function lev(a: string, b: string) {
-  const d = Array.from({ length: a.length + 1 }, (_, i) => [i, ...Array(b.length).fill(0)])
-  for (let j = 1; j <= b.length; j++) d[0][j] = j
-  for (let i = 1; i <= a.length; i++)
-    for (let j = 1; j <= b.length; j++)
-      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
-  return d[a.length][b.length]
-}
-
-/** Fraction of target words (0..1) heard, allowing small spelling differences. */
-export function similarity(target: string, heard: string) {
-  const t = norm(target)
-  const h = norm(heard)
-  if (!t.length) return 0
-  return t.filter((w) => h.some((x) => lev(w, x) <= Math.floor(w.length / 4))).length / t.length
-}
+export { checkTyped, firstGuess, similarity } from './text'
