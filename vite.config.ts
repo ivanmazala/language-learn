@@ -2,10 +2,11 @@ import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { VitePWA } from 'vite-plugin-pwa'
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
+  base: './',
   plugins: [
     react(),
-    VitePWA({
+    mode !== 'artifact' && VitePWA({
       registerType: 'autoUpdate',
       manifest: {
         name: 'Leer Nederlands',
@@ -22,4 +23,4 @@ export default defineConfig({
     }),
   ],
   test: { environment: 'node' },
-})
+}))

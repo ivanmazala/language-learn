@@ -1,84 +1,73 @@
-import { useCallback, useEffect, useState } from 'react'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { useEffect, useRef, useState } from 'react'
 import {
-  DEFAULT_NEW_PER_DAY, NOT_INTRODUCED, db, getMeta, introduce, newIntroducedToday, saveReview, seedIfEmpty, setMeta,
+  getState, init, introduce, introducedToday, nextCard, saveMnemonic, saveReview, setNewPerDay, useStore,
   type CardRec,
-} from './lib/db'
-import { review, retrievability, type Grade, MIN } from './lib/scheduler'
-import { canListen, hasDutchVoice, listen, similarity, speak } from './lib/speech'
+} from './lib/store'
+import { MIN, retrievability, review, type Grade } from './lib/scheduler'
+import { canListen, hasVoice, similarity, speak, startListening } from './lib/speech'
 
 type Mode = 'home' | 'study' | 'deck'
 
 export default function App() {
-  const [ready, setReady] = useState(false)
+  const st = useStore()
   const [mode, setMode] = useState<Mode>('home')
-  useEffect(() => { seedIfEmpty().then(() => setReady(true)) }, [])
-  if (!ready) return <p className="center">Loading…</p>
+  useEffect(() => { init() }, [])
   return (
     <main>
       <header>
-        <h1 onClick={() => setMode('home')}>🇳🇱 Leer Nederlands</h1>
+        <h1 onClick={() => setMode('home')}>Leer Nederlands</h1>
         <nav>
           <button className={mode === 'home' ? 'on' : ''} onClick={() => setMode('home')}>Today</button>
           <button className={mode === 'deck' ? 'on' : ''} onClick={() => setMode('deck')}>Phrases</button>
         </nav>
       </header>
-      {mode === 'home' && <Home start={() => setMode('study')} />}
-      {mode === 'study' && <Study done={() => setMode('home')} />}
-      {mode === 'deck' && <Deck />}
+      {st.error && <p className="warn">{st.error}</p>}
+      {st.status === 'loading' && <p className="center">Loading your progress…</p>}
+      {st.status === 'ready' && mode === 'home' && <Home start={() => setMode('study')} />}
+      {st.status === 'ready' && mode === 'study' && <Study done={() => setMode('home')} />}
+      {st.status === 'ready' && mode === 'deck' && <Deck />}
     </main>
   )
 }
 
-function useStats() {
-  return useLiveQuery(async () => {
-    const now = Date.now()
-    const all = await db.cards.toArray()
-    const intro = all.filter((c) => c.sched)
-    const due = intro.filter((c) => c.due <= now).length
-    const soon = intro.filter((c) => c.due > now && c.due <= now + 10 * MIN).length
-    const learned = intro.filter((c) => c.sched!.ladder >= 3).length
-    const rets = intro.map((c) => retrievability(c.sched!, now)).filter((x): x is number => x != null)
-    const avg = rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : null
-    const cap = await getMeta('newPerDay', DEFAULT_NEW_PER_DAY)
-    const introduced = await newIntroducedToday(now)
-    const unseen = all.length - intro.length
-    return { total: all.length, due, soon, learned, avg, newLeft: Math.min(Math.max(cap - introduced, 0), unseen), cap, unseen }
-  }, [], null)
-}
-
 function Home({ start }: { start: () => void }) {
-  const st = useStats()
+  const st = useStore()
   const [voice, setVoice] = useState(true)
   useEffect(() => {
-    const check = () => setVoice(hasDutchVoice())
-    check()
-    speechSynthesis.addEventListener?.('voiceschanged', check)
-    return () => speechSynthesis.removeEventListener?.('voiceschanged', check)
+    const t = setTimeout(() => setVoice(hasVoice()), 2000)
+    return () => clearTimeout(t)
   }, [])
-  if (!st) return null
-  const todo = st.due + st.newLeft
+  const now = Date.now()
+  const intro = st.cards.filter((c) => c.progress)
+  const due = intro.filter((c) => c.progress!.sched.due <= now).length
+  const soon = intro.filter((c) => c.progress!.sched.due > now && c.progress!.sched.due <= now + 10 * MIN).length
+  const learned = intro.filter((c) => c.progress!.sched.ladder >= 3).length
+  const rets = intro.map((c) => retrievability(c.progress!.sched, now)).filter((x): x is number => x != null)
+  const avg = rets.length ? rets.reduce((a, b) => a + b, 0) / rets.length : null
+  const unseen = st.cards.length - intro.length
+  const newLeft = Math.min(Math.max(st.meta.newPerDay - introducedToday(now), 0), unseen)
+  const todo = due + newLeft
   return (
     <section>
       <div className="stats">
-        <Stat n={st.due} label="reviews due" />
-        <Stat n={st.newLeft} label="new today" />
-        <Stat n={`${st.learned}/${st.total}`} label="in long-term" />
-        <Stat n={st.avg == null ? '–' : `${Math.round(st.avg * 100)}%`} label="avg. recall" />
+        <Stat n={due} label="reviews due" />
+        <Stat n={newLeft} label="new today" />
+        <Stat n={`${learned}/${st.cards.length}`} label="in long-term" />
+        <Stat n={avg == null ? '–' : `${Math.round(avg * 100)}%`} label="avg. recall" />
       </div>
-      <button className="primary" onClick={start} disabled={todo + st.soon === 0}>
-        {todo > 0 ? `Start (${todo})` : st.soon > 0 ? `Review ${st.soon} early` : 'All done for today 🎉'}
+      <button className="primary" onClick={start} disabled={todo + soon === 0}>
+        {todo > 0 ? `Start (${todo})` : soon > 0 ? `Review ${soon} early` : 'All done for today 🎉'}
       </button>
       <label className="row">
         New phrases per day
-        <input type="number" min={0} max={20} value={st.cap} onChange={(e) => setMeta('newPerDay', Number(e.target.value))} />
+        <input id="perday" type="number" min={0} max={20} value={st.meta.newPerDay} onChange={(e) => setNewPerDay(Number(e.target.value))} />
       </label>
       <p className="hint">
         Every phrase is recalled <b>3 times</b> (in ~10 min, next day, and again) before the forgetting-curve scheduler
         (FSRS) takes over with growing intervals. At 5 new phrases/day, 500 phrases take ~100 days.
       </p>
+      <p className="hint">Progress is saved {st.backend === 'cloud' ? 'to your private Claude storage' : st.backend === 'local' ? 'in this browser on this device' : 'only until you close the page (storage unavailable)'}.</p>
       {!voice && <p className="warn">No Dutch voice found. In Android Settings → General management → Text-to-speech, install Dutch (Nederlands).</p>}
-      {!canListen && <p className="warn">Speech recognition isn't available in this browser; use Chrome on Android.</p>}
     </section>
   )
 }
@@ -87,65 +76,48 @@ const Stat = ({ n, label }: { n: number | string; label: string }) => (
   <div className="stat"><b>{n}</b><span>{label}</span></div>
 )
 
-/** Builds the next card to show: due reviews first, then new phrases within the daily cap. */
-async function nextCard(early: boolean): Promise<{ card: CardRec; isNew: boolean } | null> {
-  const now = Date.now()
-  const horizon = early ? now + 10 * MIN : now
-  const due = await db.cards.where('due').belowOrEqual(horizon).filter((c) => !!c.sched).sortBy('due')
-  if (due.length) return { card: due[0], isNew: false }
-  const cap = await getMeta('newPerDay', DEFAULT_NEW_PER_DAY)
-  if ((await newIntroducedToday(now)) < cap) {
-    const fresh = await db.cards.where('due').equals(NOT_INTRODUCED).sortBy('order')
-    if (fresh.length) return { card: fresh[0], isNew: true }
-  }
-  return null
-}
-
 function Study({ done }: { done: () => void }) {
-  const [cur, setCur] = useState<{ card: CardRec; isNew: boolean } | null | undefined>(undefined)
+  const [cur, setCur] = useState(() => nextCard(Date.now(), false))
   const [shown, setShown] = useState(false)
-  const [early, setEarly] = useState(false)
   const [count, setCount] = useState(0)
+  const load = (early = false) => { setShown(false); setCur(nextCard(Date.now(), early)) }
 
-  const load = useCallback(async (e = early) => {
-    setShown(false)
-    setCur(await nextCard(e))
-  }, [early])
-  useEffect(() => { load() }, [])  // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (cur === undefined) return <p className="center">…</p>
   if (cur === null) {
     return (
       <section className="center">
         <h2>Session finished ✅</h2>
         <p>{count} cards done. Come back later today for the 10-minute repeats, and tomorrow for the next ones.</p>
-        <button className="primary" onClick={() => { setEarly(true); load(true) }}>Review items due in the next 10 min</button>
+        <button className="primary" onClick={() => load(true)}>Review items due in the next 10 min</button>
         <button onClick={done}>Back</button>
       </section>
     )
   }
-  const { card, isNew } = cur
+  const card = getState().cards.find((c) => c.id === cur.card.id)!
+  const { isNew } = cur
 
-  const grade = async (g: Grade) => {
+  const grade = (g: Grade) => {
     const now = Date.now()
-    await saveReview(card, review(card.sched!, g, now), g, now)
+    saveReview(card, review(card.progress!.sched, g, now), now)
     setCount((c) => c + 1)
     load()
   }
-  const gotIt = async () => {
-    await introduce(card, Date.now())
+  const gotIt = () => {
+    introduce(card, Date.now())
     setCount((c) => c + 1)
     load()
   }
 
   return (
     <section className="card">
-      <div className="topic">{card.topic} {isNew ? '· NEW' : `· step ${Math.min(card.sched!.ladder, 3)}/3`}</div>
+      <div className="topic">{card.topic} {isNew ? '· NEW' : `· step ${Math.min(card.progress!.sched.ladder, 3)}/3`}</div>
       {isNew ? (
         <>
           <h2 className="nl">{card.nl}</h2>
           <p className="en">{card.en}</p>
-          <button onClick={() => speak(card.nl)}>🔊 Listen</button>
+          <div className="row left">
+            <button onClick={() => speak(card.nl)}>🔊 Listen</button>
+            <button onClick={() => speak(card.nl, true)}>🐢 Slow</button>
+          </div>
           <Mnemonic card={card} />
           <p className="hint">Say it out loud 3 times, picture the image, then continue.</p>
           <button className="primary" onClick={gotIt}>Got it →</button>
@@ -160,10 +132,11 @@ function Study({ done }: { done: () => void }) {
         <>
           <h2 className="nl">{card.nl}</h2>
           <p className="en">{card.en}</p>
-          <div className="row">
+          <div className="row left">
             <button onClick={() => speak(card.nl)}>🔊 Again</button>
-            <Speak target={card.nl} />
+            <button onClick={() => speak(card.nl, true)}>🐢 Slow</button>
           </div>
+          <Speak key={card.id} target={card.nl} />
           <Mnemonic card={card} />
           <div className="grades">
             <button className="again" onClick={() => grade('again')}>Again</button>
@@ -178,50 +151,70 @@ function Study({ done }: { done: () => void }) {
 }
 
 function Speak({ target }: { target: string }) {
-  const [res, setRes] = useState<string>('')
-  const [busy, setBusy] = useState(false)
-  if (!canListen) return null
-  const go = async () => {
-    setBusy(true); setRes('Listening…')
-    try {
-      const heard = await listen()
-      const sc = Math.round(similarity(target, heard) * 100)
-      setRes(heard ? `${sc >= 80 ? '✅' : '🔁'} ${sc}% — heard: “${heard.split(' | ')[0]}”` : 'Nothing heard, try again')
-    } catch (e) { setRes(String((e as Error).message)) }
-    setBusy(false)
+  const [heard, setHeard] = useState('')
+  const [msg, setMsg] = useState('')
+  const [on, setOn] = useState(false)
+  const stopRef = useRef<() => void>(() => undefined)
+  const [avail, setAvail] = useState(canListen())
+  useEffect(() => { const t = setTimeout(() => setAvail(canListen()), 1500); return () => clearTimeout(t) }, [])
+  if (!avail) return null
+
+  const click = () => {
+    if (on) { stopRef.current(); return }
+    setHeard(''); setMsg('Listening… say the phrase, then tap Stop.')
+    // startListening must run synchronously inside the click
+    const l = startListening(setHeard)
+    stopRef.current = l.stop
+    setOn(true)
+    l.done.then((t) => {
+      if (!t) { setMsg('Nothing heard, try again.'); return }
+      const sc = Math.round(similarity(target, t) * 100)
+      setMsg(`${sc >= 80 ? '✅' : '🔁'} ${sc}% of the words recognised`)
+    }).catch((e) => setMsg((e as Error).message)).finally(() => setOn(false))
   }
-  return <><button disabled={busy} onClick={go}>🎤 Speak</button><p className="hint grow">{res}</p></>
+  return (
+    <div className="speakbox">
+      <button onClick={click}>{on ? '⏹ Stop' : '🎤 Speak'}</button>
+      {heard && <p className="hint">Heard: “{heard}”</p>}
+      {msg && <p className="hint">{msg}</p>}
+    </div>
+  )
 }
 
 function Mnemonic({ card }: { card: CardRec }) {
+  const current = card.progress?.userMnemonic ?? card.draftMnemonic ?? card.mnemonic
   const [edit, setEdit] = useState(false)
-  const [val, setVal] = useState(card.userMnemonic ?? card.mnemonic)
-  useEffect(() => { setVal(card.userMnemonic ?? card.mnemonic); setEdit(false) }, [card.id, card.userMnemonic, card.mnemonic])
+  const [val, setVal] = useState(current)
+  useEffect(() => { setVal(current); setEdit(false) }, [card.id, current])
   return (
     <div className="mnemonic">
       {edit ? (
         <>
-          <textarea value={val} onChange={(e) => setVal(e.target.value)} rows={3} />
-          <button onClick={async () => { await db.cards.update(card.id, { userMnemonic: val }); setEdit(false) }}>Save</button>
+          <textarea id={'mn-' + card.id} value={val} onChange={(e) => setVal(e.target.value)} rows={3} />
+          <button onClick={() => { saveMnemonic(card, val); setEdit(false) }}>Save</button>
+          <button onClick={() => { setVal(current); setEdit(false) }}>Cancel</button>
         </>
       ) : (
-        <>💡 {val} <button className="link" onClick={() => setEdit(true)}>edit</button></>
+        <>💡 {current} <button className="link" onClick={() => setEdit(true)}>edit</button></>
       )}
     </div>
   )
 }
 
 function Deck() {
-  const cards = useLiveQuery(() => db.cards.orderBy('order').toArray(), [], [])
+  const st = useStore()
   const [open, setOpen] = useState<string | null>(null)
   return (
     <section>
       <ul className="deck">
-        {cards.map((c) => (
-          <li key={c.id} onClick={() => setOpen(open === c.id ? null : c.id)}>
-            <div className="row"><b>{c.nl}</b><span className="badge">{c.sched ? (c.sched.ladder >= 3 ? 'long-term' : `step ${c.sched.ladder}/3`) : 'new'}</span></div>
-            <div className="en">{c.en}</div>
-            {open === c.id && <Mnemonic card={c} />}
+        {st.cards.map((c) => (
+          <li key={c.id}>
+            <div className="row" onClick={() => setOpen(open === c.id ? null : c.id)}>
+              <b>{c.nl}</b>
+              <span className="badge">{c.progress ? (c.progress.sched.ladder >= 3 ? 'long-term' : `step ${c.progress.sched.ladder}/3`) : 'new'}</span>
+            </div>
+            <div className="en" onClick={() => setOpen(open === c.id ? null : c.id)}>{c.en}</div>
+            {open === c.id && <><button onClick={() => speak(c.nl)}>🔊</button><Mnemonic card={c} /></>}
           </li>
         ))}
       </ul>
