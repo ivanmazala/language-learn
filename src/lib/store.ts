@@ -10,7 +10,7 @@ import { use } from './claude'
  */
 
 export interface Progress { sched: Schedule; userMnemonic?: string; updatedAt: number }
-export interface Meta { newPerDay: number; intro: { day: string; n: number } }
+export interface Meta { newPerDay: number; intro: { day: string; n: number }; flags?: string[] }
 export interface CardRec extends SeedPhrase { order: number; progress?: Progress; draftMnemonic?: string }
 
 export const DEFAULT_NEW_PER_DAY = 5
@@ -148,6 +148,13 @@ export function saveMnemonic(card: CardRec, text: string) {
     return
   }
   putProgress(card.id, { ...card.progress, userMnemonic: text, updatedAt: Date.now() })
+}
+
+export function toggleFlag(id: string) {
+  const f = new Set(state.meta.flags ?? [])
+  if (f.has(id)) f.delete(id)
+  else f.add(id)
+  putMeta({ ...state.meta, flags: [...f] })
 }
 
 export function setNewPerDay(n: number) {

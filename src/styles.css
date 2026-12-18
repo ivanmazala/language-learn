@@ -34,3 +34,12 @@ label.row { margin-top:8px; }
 .row.left { justify-content: flex-start; }
 .speakbox { margin: 8px 0; }
 .speakbox .hint { margin: 4px 0; }
+input.typed { width:100%; font-size:1.1rem; padding:12px; border-radius:10px; border:1px solid #ccc; margin:4px 0; }
+.ok { color:#1a7f37; } .bad { color:#c62828; text-decoration: underline wavy; }
+.lbl { font-size:.7rem; text-transform:uppercase; letter-spacing:.04em; color:#a05a00; margin-right:4px; }
+.mnemonic > div { margin:4px 0; }
+button.flag { border:0; background:none; color:#999; padding:6px 8px; margin:0; font-size:.85rem; }
+button.flag.on { color:#c62828; font-weight:700; }
+.deck h3 { margin:18px 0 6px; font-size:.85rem; text-transform:uppercase; color:#a05a00; }
+.deck li { list-style:none; }
+.pre { white-space:pre-wrap; }
