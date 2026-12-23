@@ -1,0 +1,10 @@
+{
+  "extraKnownMarketplaces": {
+    "virtual-dev-team": {
+      "source": { "source": "github", "repo": "ivanmazala/virtual-dev-team" }
+    }
+  },
+  "enabledPlugins": {
+    "virtual-dev-team@virtual-dev-team": true
+  }
+}
