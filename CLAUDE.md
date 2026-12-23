@@ -19,14 +19,16 @@ Live at https://ivanmazala.github.io/language-learn/ and deployed by GitHub Acti
 - About 10–15 minutes of study a day. Exam priorities: Speaking, then Writing.
 
 ## Virtual team
-Role definitions are in `.claude/agents/`; run a whole feature with `/feature <idea or backlog ID>`.
+This project uses the shared **virtual-dev-team** plugin (repo `ivanmazala/virtual-dev-team`, enabled in `.claude/settings.json`). Run a whole feature with `/feature <idea or backlog ID>`.
 
 | Role | Agent | Owns |
 |---|---|---|
 | Project manager | `project-manager` | `docs/backlog.md` |
-| Business analyst | `business-analyst` | `docs/product/`, `docs/specs/` |
+| Business analyst | `business-analyst` | `docs/product/`, `docs/specs/`, and checks the Dutch content |
 | Architect | `architect` | `docs/architecture/`, the technical design section of each spec |
 | Developer | `developer` | `src/`, unit tests |
 | QA tester | `qa-tester` | `docs/qa/`, extra automated tests |
+
+Critical areas for QA regression checks: saved progress survives a reload and an app update, the 3-recall ladder holds, and the app works at phone width in Chrome on Android.
 
 Definition of done: the acceptance criteria pass in QA, `npm test` and `npm run build` pass, saved progress is unaffected, and the backlog is updated.
